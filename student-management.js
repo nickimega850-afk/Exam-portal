@@ -1,3 +1,4 @@
+
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js";
 
 import {
@@ -19,9 +20,14 @@ import {
   connectFirestoreEmulator
 } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js";
 
+// ======================================================
+// TOPIS STUDENT MANAGEMENT
+// Firebase Authentication + Firestore + Render API
+// ======================================================
+
 // FIREBASE CONFIGURATION
 const firebaseConfig = {
-  apiKey: "AIzaSyC6IAd0GgNjWlgrbiMphWpCzTAGfQExCxk",
+  apiKey: "AIzaSyC6IAd0G0gNjWlgrbiMphWpCzTAGfQExCxk",
   authDomain: "topis-exam-portal-2026.firebaseapp.com",
   projectId: "topis-exam-portal-2026",
   storageBucket: "topis-exam-portal-2026.firebasestorage.app",
@@ -29,62 +35,80 @@ const firebaseConfig = {
   appId: "1:92059949588:web:cda8691388e0e33f00e501"
 };
 
+// INITIALISE FIREBASE
 const app = initializeApp(firebaseConfig);
 const auth = getAuth(app);
 const db = getFirestore(app);
 
-// Use emulators only on your own computer.
+// RENDER BACKEND URL
+const TOPIS_API_BASE = "https://backend-1-1jj2.onrender.com";
+
+// ALLOWED CLASSES
+const ALLOWED_CLASSES = [
+  "Pry 4",
+  "Pry 5",
+  "Pry 6",
+  "JSS1",
+  "JSS2",
+  "JSS3",
+  "SSS1",
+  "SSS2",
+  "SSS3"
+];
+
+// ======================================================
+// LOCAL FIREBASE EMULATORS
+// ONLY USED ON YOUR OWN COMPUTER
+// ======================================================
+
 const isLocal =
   location.hostname === "localhost" ||
   location.hostname === "127.0.0.1";
 
 if (isLocal) {
   try {
-    connectAuthEmulator(auth, "http://127.0.0.1:9099", {
-      disableWarnings: true
-    });
-    connectFirestoreEmulator(db, "127.0.0.1", 8080);
+    connectAuthEmulator(
+      auth,
+      "http://127.0.0.1:9099",
+      { disableWarnings: true }
+    );
+
+    connectFirestoreEmulator(
+      db,
+      "127.0.0.1",
+      8080
+    );
+
+    console.info("TOPIS: Local Firebase emulators connected.");
+
   } catch (error) {
-    console.warn("Emulator connection:", error);
+    console.warn("TOPIS emulator connection:", error);
   }
 }
 
-// Set this to the URL Render assigns to the new TOPIS Web Service.
-const TOPIS_API_BASE = "https://backend-1-1jj2.onrender.com";
-
-async function apiPost(path, payload) {
-  if (!currentUser) throw new Error("Admin session not found. Sign in again.");
-  const idToken = await currentUser.getIdToken();
-  const response = await fetch(`${TOPIS_API_BASE}${path}`, {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      "Authorization": `Bearer ${idToken}`
-    },
-    body: JSON.stringify(payload)
-  });
-  const result = await response.json().catch(() => ({}));
-  if (!response.ok || result.success !== true) {
-    const error = new Error(result.error?.message || `API request failed (${response.status}).`);
-    error.code = result.error?.code || "api/error";
-    throw error;
-  }
-  return { data: result.data || {} };
-}
-
+// ======================================================
 // PAGE ELEMENTS
+// ======================================================
+
 const form = document.getElementById("studentForm");
 const studentList = document.getElementById("studentList");
+
 const formMessage = document.getElementById("formMessage");
 const listMessage = document.getElementById("listMessage");
+
 const searchInput = document.getElementById("searchStudent");
 const saveButton = document.getElementById("saveStudent");
 
 let currentStudents = [];
 let currentUser = null;
 
+// ======================================================
+// MESSAGE HANDLING
+// ======================================================
+
 function showMessage(element, message, isError = false) {
   if (!element) return;
+
   element.textContent = message;
   element.style.color = isError ? "#b42318" : "#16803c";
 }
@@ -94,17 +118,111 @@ function errorText(error) {
   const message = error?.message || "No additional error message was provided.";
 
   const friendly = {
-    "functions/not-found": "The registerStudent function is not deployed in Firebase.",
-    "functions/unauthenticated": "Your admin session has expired. Sign in again.",
-    "functions/permission-denied": "This account is not an active administrator, or access was denied.",
-    "functions/already-exists": "This admission number is already registered.",
-    "functions/invalid-argument": "Check the admission number, student name, class and fee status.",
-    "permission-denied": "Firestore denied this action. Check your Firestore security rules.",
-    "unavailable": "Firebase is temporarily unavailable. Check your internet connection."
+    "unauthenticated":
+      "Your administrator session has expired. Sign in again.",
+
+    "permission-denied":
+      "Access denied. Check that your account is an active administrator and that Firestore rules allow this operation.",
+
+    "already-exists":
+      "This admission number is already registered.",
+
+    "invalid-argument":
+      "Some information is invalid. Check the admission number, name, class and fee status.",
+
+    "not-found":
+      "The requested student record could not be found.",
+
+    "network-error":
+      "The browser could not reach the TOPIS Render backend. Check the connection, backend status and CORS settings.",
+
+    "unavailable":
+      "The service is temporarily unavailable. Please try again.",
+
+    "internal":
+      "The server encountered an internal error. Check the Render backend logs.",
+
+    "failed-precondition":
+      "This operation cannot be completed in the current configuration."
   };
 
-  return `${friendly[code] || message} [${code}]`;
+  if (code === "permission-denied" ||
+      code === "unauthenticated" ||
+      code === "already-exists" ||
+      code === "invalid-argument" ||
+      code === "not-found" ||
+      code === "network-error" ||
+      code === "unavailable" ||
+      code === "internal" ||
+      code === "failed-precondition") {
+    return `${friendly[code]} [${code}]`;
+  }
+
+  if (message.toLowerCase().includes("failed to fetch")) {
+    return "Could not connect to the Render backend. Check the backend URL, CORS settings and Render service.";
+  }
+
+  return `${message} [${code}]`;
 }
+
+// ======================================================
+// SECURE RENDER API CONNECTION
+// ======================================================
+
+async function apiPost(path, payload) {
+  if (!currentUser) {
+    throw new Error("Administrator session not found. Sign in again.");
+  }
+
+  // Obtain a fresh Firebase authentication token.
+  const idToken = await currentUser.getIdToken();
+
+  let response;
+
+  try {
+    response = await fetch(`${TOPIS_API_BASE}${path}`, {
+      method: "POST",
+
+      headers: {
+        "Content-Type": "application/json",
+        "Authorization": `Bearer ${idToken}`
+      },
+
+      body: JSON.stringify(payload)
+    });
+
+  } catch (error) {
+    const connectionError = new Error(
+      "Could not reach the TOPIS Render backend. Check the backend connection and CORS settings."
+    );
+
+    connectionError.code = "network-error";
+    throw connectionError;
+  }
+
+  const result = await response.json().catch(() => ({}));
+
+  if (!response.ok || result.success !== true) {
+    const error = new Error(
+      result.error?.message ||
+      `API request failed with status ${response.status}.`
+    );
+
+    error.code =
+      result.error?.code ||
+      (response.status >= 500 ? "internal" : "request-failed");
+
+    throw error;
+  }
+
+  // The backend returns { success: true, data: {...} }.
+  // Return the contents of data directly.
+  return result.data || {};
+}
+
+// ======================================================
+// TABLE HELPERS
+// ======================================================
 
 function setBusyRow(message) {
   if (!studentList) return;
@@ -130,17 +248,28 @@ function normalizeName(value) {
 
 function makeCell(value) {
   const cell = document.createElement("td");
-  cell.textContent = value == null || value === "" ? "—" : String(value);
+
+  cell.textContent =
+    value == null || value === ""
+      ? "—"
+      : String(value);
+
   return cell;
 }
 
-// LOAD STUDENTS
+// ======================================================
+// LOAD STUDENTS FROM FIRESTORE
+// ======================================================
+
 async function loadStudents() {
   setBusyRow("Loading registered students...");
+
   showMessage(listMessage, "");
 
   try {
-    const snapshot = await getDocs(collection(db, "students"));
+    const snapshot = await getDocs(
+      collection(db, "students")
+    );
 
     currentStudents = snapshot.docs.map(item => ({
       id: item.id,
@@ -153,18 +282,30 @@ async function loadStudents() {
       listMessage,
       `${currentStudents.length} student(s) loaded.`
     );
+
   } catch (error) {
-    console.error("STUDENT LOAD ERROR:", error);
+    console.error("TOPIS STUDENT LOAD ERROR:", error);
+
     setBusyRow("Students could not be loaded.");
-    showMessage(listMessage, errorText(error), true);
+
+    showMessage(
+      listMessage,
+      errorText(error),
+      true
+    );
   }
 }
 
-// DISPLAY STUDENTS
+// ======================================================
+// DISPLAY AND SEARCH STUDENTS
+// ======================================================
+
 function renderStudents() {
   if (!studentList) return;
 
-  const search = (searchInput?.value || "").trim().toLowerCase();
+  const search = (
+    searchInput?.value || ""
+  ).trim().toLowerCase();
 
   const filtered = currentStudents.filter(student => {
     return [
@@ -174,7 +315,9 @@ function renderStudents() {
       student.feeStatus,
       student.active === true ? "active" : "inactive"
     ].some(value =>
-      String(value || "").toLowerCase().includes(search)
+      String(value || "")
+        .toLowerCase()
+        .includes(search)
     );
   });
 
@@ -186,6 +329,7 @@ function renderStudents() {
         ? "No matching students found."
         : "No students have been registered yet."
     );
+
     return;
   }
 
@@ -202,39 +346,74 @@ function renderStudents() {
 
     const actions = document.createElement("td");
 
+    // EDIT BUTTON
     const editButton = document.createElement("button");
+
     editButton.type = "button";
     editButton.className = "action-btn edit-btn";
     editButton.textContent = "Edit";
-    editButton.addEventListener("click", () => editStudent(student));
 
+    editButton.addEventListener("click", () => {
+      editStudent(student);
+    });
+
+    // FEE BUTTON
     const feeButton = document.createElement("button");
+
     feeButton.type = "button";
     feeButton.className = "action-btn status-btn";
-    feeButton.textContent =
-      student.feeStatus === "paid" ? "Mark Unpaid" : "Mark Paid";
-    feeButton.addEventListener("click", () => changeFeeStatus(student));
 
+    feeButton.textContent =
+      student.feeStatus === "paid"
+        ? "Mark Unpaid"
+        : "Mark Paid";
+
+    feeButton.addEventListener("click", () => {
+      changeFeeStatus(student);
+    });
+
+    // ACTIVATE BUTTON
     const activeButton = document.createElement("button");
+
     activeButton.type = "button";
     activeButton.className = "action-btn";
-    activeButton.textContent =
-      student.active === true ? "Deactivate" : "Activate";
-    activeButton.addEventListener("click", () => toggleStudent(student));
 
+    activeButton.textContent =
+      student.active === true
+        ? "Deactivate"
+        : "Activate";
+
+    activeButton.addEventListener("click", () => {
+      toggleStudent(student);
+    });
+
+    // RESET PIN BUTTON
     const pinButton = document.createElement("button");
+
     pinButton.type = "button";
     pinButton.className = "action-btn";
     pinButton.textContent = "Reset PIN";
-    pinButton.addEventListener("click", () => resetStudentPin(student));
 
-    actions.append(editButton, feeButton, activeButton, pinButton);
+    pinButton.addEventListener("click", () => {
+      resetStudentPin(student);
+    });
+
+    actions.append(
+      editButton,
+      feeButton,
+      activeButton,
+      pinButton
+    );
+
     row.appendChild(actions);
     studentList.appendChild(row);
   }
 }
 
-// REGISTER STUDENT
+// ======================================================
+// REGISTER STUDENT THROUGH RENDER BACKEND
+// ======================================================
+
 if (form) {
   form.addEventListener("submit", async event => {
     event.preventDefault();
@@ -245,6 +424,7 @@ if (form) {
         "Admin session not verified. Sign in again.",
         true
       );
+
       return;
     }
 
@@ -260,61 +440,120 @@ if (form) {
     const feeStatus =
       document.getElementById("feeStatus")?.value;
 
-    if (!admissionNumber || !studentName || !className || !feeStatus) {
-      showMessage(formMessage, "Complete all required fields.", true);
+    if (
+      !admissionNumber ||
+      !studentName ||
+      !className ||
+      !feeStatus
+    ) {
+      showMessage(
+        formMessage,
+        "Complete all required fields.",
+        true
+      );
+
       return;
     }
 
-    saveButton.disabled = true;
-    saveButton.textContent = "Registering...";
+    if (!ALLOWED_CLASSES.includes(className)) {
+      showMessage(
+        formMessage,
+        "Please select a valid student class.",
+        true
+      );
 
-    showMessage(formMessage, "Registering student securely...");
+      return;
+    }
+
+    if (!["paid", "unpaid"].includes(feeStatus)) {
+      showMessage(
+        formMessage,
+        "Please select a valid fee status.",
+        true
+      );
+
+      return;
+    }
+
+    if (saveButton) {
+      saveButton.disabled = true;
+      saveButton.textContent = "Registering...";
+    }
+
+    showMessage(
+      formMessage,
+      "Registering student securely..."
+    );
 
     try {
-      const result = await apiPost("/api/admin/register-student", {
-        admissionNumber,
-        studentName,
-        className,
-        feeStatus
-      });
+      const data = await apiPost(
+        "/api/admin/register-student",
+        {
+          admissionNumber,
+          studentName,
+          className,
+          feeStatus
+        }
+      );
 
-      const data = result.data || {};
-
-      if (!data.success || !data.pin) {
+      // The Render API returns the PIN directly inside data.
+      if (!data.pin || !data.admissionNumber) {
         throw new Error(
-          "The server did not return a student PIN. Check the registerStudent function."
+          "The backend did not return the required student registration information."
         );
       }
 
       form.reset();
+
       await loadStudents();
 
       showMessage(
         formMessage,
-        `Student registered. Admission No: ${data.admissionNumber}. TEMPORARY PIN: ${data.pin}. Copy it now.`
+        `Student registered successfully. Admission Number: ${data.admissionNumber}. Temporary PIN: ${data.pin}. Copy it now.`
       );
 
+      // Display the one-time PIN to the administrator.
       alert(
-        `STUDENT REGISTERED\n\n` +
+        `STUDENT REGISTERED SUCCESSFULLY\n\n` +
         `Name: ${data.displayName}\n` +
         `Admission Number: ${data.admissionNumber}\n` +
         `Class: ${data.className}\n` +
+        `Fee Status: ${data.feeStatus}\n` +
         `Temporary PIN: ${data.pin}\n\n` +
-        `Save this PIN now. It will not be displayed again.`
+        `IMPORTANT: Save this PIN now. It will not be displayed again.`
       );
 
     } catch (error) {
-      console.error("STUDENT REGISTRATION ERROR:", error);
-      showMessage(formMessage, errorText(error), true);
+      console.error(
+        "TOPIS STUDENT REGISTRATION ERROR:",
+        error
+      );
+
+      showMessage(
+        formMessage,
+        errorText(error),
+        true
+      );
+
     } finally {
-      saveButton.disabled = false;
-      saveButton.textContent = "Register Student";
+      if (saveButton) {
+        saveButton.disabled = false;
+        saveButton.textContent = "Register Student";
+      }
     }
   });
 }
 
-// EDIT STUDENT
+// ======================================================
+// EDIT STUDENT DETAILS THROUGH RENDER BACKEND
+// ======================================================
+
 async function editStudent(student) {
+  if (!currentUser) {
+    alert("Administrator session not found. Sign in again.");
+    return;
+  }
+
   const enteredName = prompt(
     "Enter the student's full name:",
     student.displayName || ""
@@ -322,27 +561,17 @@ async function editStudent(student) {
 
   if (enteredName === null) return;
 
-  const cleanName = enteredName.trim().replace(/\s+/g, " ");
+  const cleanName = enteredName
+    .trim()
+    .replace(/\s+/g, " ");
 
   if (!cleanName) {
     alert("Student name cannot be empty.");
     return;
   }
 
-  const allowedClasses = [
-    "Pry 4",
-    "Pry 5",
-    "Pry 6",
-    "JSS1",
-    "JSS2",
-    "JSS3",
-    "SSS1",
-    "SSS2",
-    "SSS3"
-  ];
-
   const enteredClass = prompt(
-    `Enter the student's class exactly as shown:\n${allowedClasses.join(", ")}`,
+    `Enter the student's class exactly as shown:\n${ALLOWED_CLASSES.join(", ")}`,
     student.className || ""
   );
 
@@ -350,94 +579,167 @@ async function editStudent(student) {
 
   const cleanClass = enteredClass.trim();
 
-  if (!allowedClasses.includes(cleanClass)) {
+  if (!ALLOWED_CLASSES.includes(cleanClass)) {
     alert("Invalid class. Use one of the listed class values.");
     return;
   }
 
   try {
-    await updateDoc(doc(db, "students", student.id), {
-      displayName: cleanName,
-      normalizedName: normalizeName(cleanName),
-      className: cleanClass,
-      updatedAt: serverTimestamp()
-    });
-
-    await loadStudents();
-    showMessage(listMessage, "Student details updated.");
-
-  } catch (error) {
-    console.error("EDIT STUDENT ERROR:", error);
-    showMessage(listMessage, errorText(error), true);
-  }
-}
-
-// CHANGE FEE STATUS
-async function changeFeeStatus(student) {
-  const newStatus =
-    student.feeStatus === "paid" ? "unpaid" : "paid";
-
-  if (!confirm(
-    `Change ${student.displayName}'s fee status to ${newStatus}?`
-  )) return;
-
-  try {
-    await updateDoc(doc(db, "students", student.id), {
-      feeStatus: newStatus,
-      updatedAt: serverTimestamp()
-    });
-
-    await loadStudents();
-    showMessage(listMessage, "Fee status updated.");
-
-  } catch (error) {
-    console.error("FEE UPDATE ERROR:", error);
-    showMessage(listMessage, errorText(error), true);
-  }
-}
-
-// ACTIVATE OR DEACTIVATE STUDENT
-async function toggleStudent(student) {
-  const newStatus = student.active !== true;
-
-  if (!confirm(
-    `${newStatus ? "Activate" : "Deactivate"} ${student.displayName}?`
-  )) return;
-
-  try {
-    await updateDoc(doc(db, "students", student.id), {
-      active: newStatus,
-      updatedAt: serverTimestamp()
-    });
+    await apiPost(
+      "/api/admin/update-student",
+      {
+        studentId: student.id,
+        studentName: cleanName,
+        className: cleanClass,
+        feeStatus:
+          student.feeStatus === "paid"
+            ? "paid"
+            : "unpaid"
+      }
+    );
 
     await loadStudents();
 
     showMessage(
       listMessage,
-      `Student ${newStatus ? "activated" : "deactivated"}.`
+      "Student details updated successfully."
     );
 
   } catch (error) {
-    console.error("STUDENT STATUS ERROR:", error);
-    showMessage(listMessage, errorText(error), true);
+    console.error("TOPIS EDIT STUDENT ERROR:", error);
+
+    showMessage(
+      listMessage,
+      errorText(error),
+      true
+    );
   }
 }
 
-// RESET STUDENT PIN
-async function resetStudentPin(student) {
+// ======================================================
+// CHANGE STUDENT FEE STATUS THROUGH RENDER BACKEND
+// ======================================================
+
+async function changeFeeStatus(student) {
+  if (!currentUser) {
+    alert("Administrator session not found. Sign in again.");
+    return;
+  }
+
+  const newStatus =
+    student.feeStatus === "paid"
+      ? "unpaid"
+      : "paid";
+
   if (!confirm(
-    `Generate a new PIN for ${student.displayName} (${student.admissionNumber})?`
-  )) return;
+    `Change ${student.displayName}'s fee status to ${newStatus}?`
+  )) {
+    return;
+  }
 
   try {
-    const result = await apiPost("/api/admin/reset-student-pin", {
-      studentId: student.id
-    });
+    await apiPost(
+      "/api/admin/update-student",
+      {
+        studentId: student.id,
+        studentName: student.displayName,
+        className: student.className,
+        feeStatus: newStatus
+      }
+    );
 
-    const data = result.data || {};
+    await loadStudents();
 
-    if (!data.success || !data.pin) {
-      throw new Error("The server did not return a new PIN.");
+    showMessage(
+      listMessage,
+      "Student fee status updated successfully."
+    );
+
+  } catch (error) {
+    console.error("TOPIS FEE UPDATE ERROR:", error);
+
+    showMessage(
+      listMessage,
+      errorText(error),
+      true
+    );
+  }
+}
+
+// ======================================================
+// ACTIVATE OR DEACTIVATE STUDENT
+// Uses existing Firestore student record.
+// ======================================================
+
+async function toggleStudent(student) {
+  if (!currentUser) {
+    alert("Administrator session not found. Sign in again.");
+    return;
+  }
+
+  const newStatus = student.active !== true;
+
+  if (!confirm(
+    `${newStatus ? "Activate" : "Deactivate"} ${student.displayName}?`
+  )) {
+    return;
+  }
+
+  try {
+    await updateDoc(
+      doc(db, "students", student.id),
+      {
+        active: newStatus,
+        updatedAt: serverTimestamp()
+      }
+    );
+
+    await loadStudents();
+
+    showMessage(
+      listMessage,
+      `Student ${newStatus ? "activated" : "deactivated"} successfully.`
+    );
+
+  } catch (error) {
+    console.error("TOPIS STUDENT STATUS ERROR:", error);
+
+    showMessage(
+      listMessage,
+      errorText(error),
+      true
+    );
+  }
+}
+
+// ======================================================
+// RESET STUDENT PIN THROUGH RENDER BACKEND
+// ======================================================
+
+async function resetStudentPin(student) {
+  if (!currentUser) {
+    alert("Administrator session not found. Sign in again.");
+    return;
+  }
+
+  if (!confirm(
+    `Generate a new PIN for ${student.displayName} (${student.admissionNumber})?`
+  )) {
+    return;
+  }
+
+  try {
+    const data = await apiPost(
+      "/api/admin/reset-student-pin",
+      {
+        studentId: student.id
+      }
+    );
+
+    if (!data.pin) {
+      throw new Error(
+        "The backend did not return a new student PIN."
+      );
     }
 
     alert(
@@ -454,15 +756,31 @@ async function resetStudentPin(student) {
     );
 
   } catch (error) {
-    console.error("RESET PIN ERROR:", error);
-    showMessage(listMessage, errorText(error), true);
+    console.error("TOPIS RESET PIN ERROR:", error);
+
+    showMessage(
+      listMessage,
+      errorText(error),
+      true
+    );
   }
 }
 
-// SEARCH
-searchInput?.addEventListener("input", renderStudents);
+// ======================================================
+// STUDENT SEARCH
+// ======================================================
 
-// VERIFY ADMIN
+if (searchInput) {
+  searchInput.addEventListener(
+    "input",
+    renderStudents
+  );
+}
+
+// ======================================================
+// VERIFY ACTIVE ADMINISTRATOR
+// ======================================================
+
 async function verifyAdmin(user) {
   currentUser = user;
 
@@ -492,7 +810,7 @@ async function verifyAdmin(user) {
 
     showMessage(
       listMessage,
-      "Admin verified. Loading student records..."
+      "Administrator verified. Loading student records..."
     );
 
     await loadStudents();
@@ -500,19 +818,34 @@ async function verifyAdmin(user) {
   } catch (error) {
     currentUser = null;
 
-    console.error("ADMIN VERIFICATION ERROR:", error);
+    console.error(
+      "TOPIS ADMIN VERIFICATION ERROR:",
+      error
+    );
 
     setBusyRow("Admin verification failed.");
-    showMessage(listMessage, errorText(error), true);
+
+    showMessage(
+      listMessage,
+      errorText(error),
+      true
+    );
   }
 }
 
-// AUTHENTICATION
+// ======================================================
+// FIREBASE AUTHENTICATION
+// ======================================================
+
 setBusyRow("Checking administrator session...");
 
-setPersistence(auth, browserLocalPersistence)
+setPersistence(
+  auth,
+  browserLocalPersistence
+)
   .then(() => {
     onAuthStateChanged(auth, user => {
+
       if (!user) {
         currentUser = null;
 
@@ -522,7 +855,7 @@ setPersistence(auth, browserLocalPersistence)
 
         showMessage(
           listMessage,
-          "No signed-in admin session was found.",
+          "No signed-in administrator session was found.",
           true
         );
 
@@ -533,8 +866,24 @@ setPersistence(auth, browserLocalPersistence)
     });
   })
   .catch(error => {
-    console.error("AUTH INITIALISATION ERROR:", error);
+    currentUser = null;
 
-    showMessage(listMessage, errorText(error), true);
-    setBusyRow("Could not initialise authentication.");
+    console.error(
+      "TOPIS AUTH INITIALISATION ERROR:",
+      error
+    );
+
+    showMessage(
+      listMessage,
+      errorText(error),
+      true
+    );
+
+    setBusyRow(
+      "Could not initialise administrator authentication."
+    );
   });
+
+// ======================================================
+// END OF TOPIS STUDENT MANAGEMENT
+// ======================================================
