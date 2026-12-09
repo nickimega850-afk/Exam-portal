@@ -19,12 +19,6 @@ import {
   connectFirestoreEmulator
 } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js";
 
-import {
-  getFunctions,
-  httpsCallable,
-  connectFunctionsEmulator
-} from "https://www.gstatic.com/firebasejs/10.14.1/firebase-functions.js";
-
 // FIREBASE CONFIGURATION
 const firebaseConfig = {
   apiKey: "AIzaSyC6IAd0GgNjWlgrbiMphWpCzTAGfQExCxk",
@@ -38,7 +32,6 @@ const firebaseConfig = {
 const app = initializeApp(firebaseConfig);
 const auth = getAuth(app);
 const db = getFirestore(app);
-const functions = getFunctions(app, "europe-west1");
 
 // Use emulators only on your own computer.
 const isLocal =
@@ -51,14 +44,33 @@ if (isLocal) {
       disableWarnings: true
     });
     connectFirestoreEmulator(db, "127.0.0.1", 8080);
-    connectFunctionsEmulator(functions, "127.0.0.1", 5001);
   } catch (error) {
     console.warn("Emulator connection:", error);
   }
 }
 
-const registerStudentCall = httpsCallable(functions, "registerStudent");
-const resetStudentPinCall = httpsCallable(functions, "resetStudentPin");
+// Set this to the URL Render assigns to the new TOPIS Web Service.
+const TOPIS_API_BASE = "https://YOUR-RENDER-BACKEND.onrender.com";
+
+async function apiPost(path, payload) {
+  if (!currentUser) throw new Error("Admin session not found. Sign in again.");
+  const idToken = await currentUser.getIdToken();
+  const response = await fetch(`${TOPIS_API_BASE}${path}`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      "Authorization": `Bearer ${idToken}`
+    },
+    body: JSON.stringify(payload)
+  });
+  const result = await response.json().catch(() => ({}));
+  if (!response.ok || result.success !== true) {
+    const error = new Error(result.error?.message || `API request failed (${response.status}).`);
+    error.code = result.error?.code || "api/error";
+    throw error;
+  }
+  return { data: result.data || {} };
+}
 
 // PAGE ELEMENTS
 const form = document.getElementById("studentForm");
@@ -259,7 +271,7 @@ if (form) {
     showMessage(formMessage, "Registering student securely...");
 
     try {
-      const result = await registerStudentCall({
+      const result = await apiPost("/api/admin/register-student", {
         admissionNumber,
         studentName,
         className,
@@ -418,7 +430,7 @@ async function resetStudentPin(student) {
   )) return;
 
   try {
-    const result = await resetStudentPinCall({
+    const result = await apiPost("/api/admin/reset-student-pin", {
       studentId: student.id
     });
 

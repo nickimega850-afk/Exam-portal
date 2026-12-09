@@ -21,12 +21,6 @@ import {
   connectFirestoreEmulator
 } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js";
 
-import {
-  getFunctions,
-  httpsCallable,
-  connectFunctionsEmulator
-} from "https://www.gstatic.com/firebasejs/10.14.1/firebase-functions.js";
-
 // FIREBASE CONFIGURATION
 const firebaseConfig = {
   apiKey: "AIzaSyC6IAd0GgNjWlgrbiMphWpCzTAGfQExCxk",
@@ -40,7 +34,6 @@ const firebaseConfig = {
 const app = initializeApp(firebaseConfig);
 const auth = getAuth(app);
 const db = getFirestore(app);
-const functions = getFunctions(app, "europe-west1");
 
 if (
   location.hostname === "localhost" ||
@@ -48,8 +41,30 @@ if (
 ) {
   connectAuthEmulator(auth, "http://127.0.0.1:9099");
   connectFirestoreEmulator(db, "127.0.0.1", 8080);
-  connectFunctionsEmulator(functions, "127.0.0.1", 5001);
   console.log("TOPIS: Exam Management connected to local emulators.");
+}
+
+// Set this to the URL Render assigns to the new TOPIS Web Service.
+const TOPIS_API_BASE = "https://YOUR-RENDER-BACKEND.onrender.com";
+
+async function apiPost(path, payload) {
+  if (!currentUser) throw new Error("Admin session not found. Sign in again.");
+  const idToken = await currentUser.getIdToken();
+  const response = await fetch(`${TOPIS_API_BASE}${path}`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      "Authorization": `Bearer ${idToken}`
+    },
+    body: JSON.stringify(payload)
+  });
+  const result = await response.json().catch(() => ({}));
+  if (!response.ok || result.success !== true) {
+    const error = new Error(result.error?.message || `API request failed (${response.status}).`);
+    error.code = result.error?.code || "api/error";
+    throw error;
+  }
+  return { data: result.data || {} };
 }
 
 // Answer keys are read from each imported Word document;
@@ -861,12 +876,7 @@ async function saveExam(status) {
   );
 
   try {
-    const saveSecurely = httpsCallable(
-      functions,
-      "saveExamination"
-    );
-
-    await saveSecurely({
+    await apiPost("/api/admin/save-examination", {
       ...data,
       className: data.class,
       subjectCode: code
