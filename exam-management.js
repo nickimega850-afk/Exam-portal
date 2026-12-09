@@ -693,78 +693,49 @@ function parseWordQuestions(html) {
 // Supports typed answers (1. A, 2. B), Word auto-numbered lists,
 // and answer letters placed on separate lines after ANSWER KEY.
 // READ ANSWER KEY DIRECTLY FROM WORD DOCUMENT TEXT
+
 function parseWordAnswerKey(rawText) {
-    // Convert HTML or Word content into plain text.
-    let text = String(rawText || "");
+  // Convert HTML or Word content into plain text.
+  let text = String(rawText || "");
 
-    if (text.includes("<") && text.includes(">")) {
-        const parser = new DOMParser();
-        const parsed = parser.parseFromString(text, "text/html");
-        text = parsed.body.textContent || "";
-    }
+  if (text.includes("<") && text.includes(">")) {
+    const parser = new DOMParser();
+    const parsed = parser.parseFromString(text, "text/html");
+    text = parsed.body.textContent || "";
+  }
 
-    // Normalise Word formatting and spaces.
-    text = text
-        .replace(/\u00A0/g, " ")
-        .replace(/\r/g, "\n")
-        .replace(/[ \t]+/g, " ")
-        .trim();
+  // Normalise Word formatting and spaces.
+  text = text
+    .replace(/\u00A0/g, " ")
+    .replace(/[\u200B-\u200D\uFEFF]/g, "")
+    .replace(/\r\n/g, "\n")
+    .replace(/\r/g, "\n")
+    .replace(/[ \t]+/g, " ")
+    .trim();
 
-    // Find ANSWER KEY even if it has extra spaces or punctuation.
-    const heading = /\bANSWER\s*KEY\b\s*:?\s*/i;
-    const match = heading.exec(text);
+  // Find ANSWER KEY heading.
+  const heading = /\bANSWER\s*KEY\b\s*:?\s*/i;
+  const headingMatch = heading.exec(text);
 
-    if (!match) {
-        throw new Error(
-            'The Word document has no "ANSWER KEY" heading. Add it after the 60 questions, followed by answers numbered 1–60.'
-        );
-    }
+  if (!headingMatch) {
+    throw new Error(
+      'The Word document has no "ANSWER KEY" heading. Add it after the 60 questions.'
+    );
+  }
 
-    // Only read answers appearing after the heading.
-    const answerSection = text.substring(match.index + match[0].length);
-
-    const answerRegex =
-        /(?:^|\n)\s*(\d{1,2})\s*[.)\-:]?\s*\(?([A-D])\)?\s*(?=\n|$)/gim;
-
-    const answers = {};
-    let result;
-
-    while ((result = answerRegex.exec(answerSection)) !== null) {
-        const number = Number(result[1]);
-        const letter = result[2].toUpperCase();
-
-        if (number >= 1 && number <= 60) {
-            answers[number] = letter;
-        }
-    }
-
-    // Confirm that all 60 answers exist.
-    for (let i = 1; i <= 60; i++) {
-        if (!answers[i]) {
-            throw new Error(
-                `ANSWER KEY is incomplete. Answer ${i} is missing.`
-            );
-        }
-    }
-
-    return answers;
-}
-
-  // Only examine text after ANSWER KEY.
+  // Read only the section after ANSWER KEY.
   const keyText = text.slice(
     headingMatch.index + headingMatch[0].length
   );
 
   const answerKey = {};
 
-  // Read numbered answers from separate lines.
   const answerPattern =
-    /^\s*(\d{1,2})\s*(?:[.)\-:]|\s)\s*\(?([A-D])\)?\s*$/gm;
+    /^\s*(\d{1,2})\s*[.)\-:]?\s*\(?([A-D])\)?\s*$/gm;
 
   let match;
 
   while ((match = answerPattern.exec(keyText)) !== null) {
-
     const number = Number(match[1]);
     const letter = match[2].toUpperCase();
 
@@ -782,7 +753,7 @@ function parseWordAnswerKey(rawText) {
     answerKey[number] = letter;
   }
 
-  // Check that all 60 answers were found.
+  // Check that all 60 answers exist.
   const missing = [];
 
   for (let i = 1; i <= 60; i++) {
