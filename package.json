@@ -1,13 +1,21 @@
 {
-  "name": "topis-exam-portal-functions",
+  "name": "topis-render-backend",
+  "version": "1.0.0",
   "private": true,
+  "description": "Secure Express API for the TOPIS examination portal",
+  "main": "server.js",
   "engines": {
-    "node": "22"
+    "node": ">=22 <23"
   },
-  "main": "index.js",
+  "scripts": {
+    "start": "node server.js",
+    "check": "node --check server.js"
+  },
   "dependencies": {
+    "cors": "^2.8.5",
+    "express": "^4.21.2",
+    "express-rate-limit": "^7.5.0",
     "firebase-admin": "^12.7.0",
-    "firebase-functions": "^6.1.1",
-    "googleapis": "^144.0.0"
+    "helmet": "^8.0.0"
   }
 }
